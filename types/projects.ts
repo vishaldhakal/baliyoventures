@@ -64,6 +64,7 @@ export interface ComponentPurchase {
   project_title?: string | null;
   purchase_date?: string | null;
   total_price?: number | null;
+  vat_amount?: number | null;
   notes?: string | null;
   bill_file?: string | null;
   items?: ComponentPurchaseItem[];
@@ -169,6 +170,25 @@ export interface ProjectRenderingImage {
   created_at: string;
   updated_at: string;
   project: number;
+}
+
+export interface ProjectExpense {
+  id: number;
+  project: number;
+  project_title?: string;
+  name: string;
+  price: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ProjectCostSummary {
+  project_id: number;
+  project_title: string;
+  project_slug: string;
+  total_inventory_used: number;
+  total_expense: number;
+  grand_total: number;
 }
 
 export interface Project {

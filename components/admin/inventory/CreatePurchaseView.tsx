@@ -53,6 +53,7 @@ export default function CreatePurchaseView() {
     new Date().toISOString().split("T")[0]
   );
   const [notes, setNotes] = useState("");
+  const [vatAmount, setVatAmount] = useState<number | string>("");
   const [formItems, setFormItems] = useState<PurchaseItemForm[]>([
     { component_model: "", quantity: "", unit: "pcs", price_per_item: "" },
   ]);
@@ -145,11 +146,13 @@ export default function CreatePurchaseView() {
       prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item))
     );
 
-  const grandTotal = formItems.reduce(
+  const itemsSubtotal = formItems.reduce(
     (acc, item) =>
       acc + (Number(item.quantity) || 0) * (Number(item.price_per_item) || 0),
     0
   );
+  const parsedVat = vatAmount === "" ? 0 : Number(vatAmount) || 0;
+  const grandTotal = itemsSubtotal + parsedVat;
 
   const getComponentName = (modelId: number | "") => {
     if (modelId === "") return "";
@@ -177,6 +180,9 @@ export default function CreatePurchaseView() {
       const formData = new FormData();
       formData.append("purchase_date", purchaseDate || "");
       formData.append("notes", notes || "");
+      if (vatAmount !== "" && !isNaN(Number(vatAmount))) {
+        formData.append("vat_amount", String(Number(vatAmount)));
+      }
       if (selectedVendor !== "") {
         formData.append("vendor", String(selectedVendor));
       }
@@ -543,19 +549,51 @@ export default function CreatePurchaseView() {
               </button>
             </div>
 
-            {/* Total summary */}
-            <div className="p-4 bg-slate-900 text-white rounded-2xl flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Grand Total
-                </p>
-                <p className="text-xs text-slate-300">
-                  Total cost across {formItems.length} line {formItems.length === 1 ? "item" : "items"}
+            {/* Totals with inline VAT */}
+            <div className="p-4 sm:p-5 bg-slate-900 text-white rounded-2xl space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span>
+                  Items subtotal ({formItems.length} line{" "}
+                  {formItems.length === 1 ? "item" : "items"})
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-white">
+                  {fmtCurrency(itemsSubtotal)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 text-xs">
+                <label htmlFor="vat-amount" className="text-slate-300 shrink-0">
+                  VAT Amount{" "}
+                  <span className="text-slate-500">(optional)</span>
+                </label>
+                <div className="relative w-full max-w-[160px]">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-mono pointer-events-none">
+                    Rs.
+                  </span>
+                  <input
+                    id="vat-amount"
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="0.00"
+                    value={vatAmount}
+                    onChange={(e) => setVatAmount(e.target.value)}
+                    className="w-full pl-8 pr-2.5 py-2 rounded-lg bg-slate-800 border border-slate-600 text-right text-xs font-semibold text-white placeholder-slate-500 outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-700 pt-3">
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Grand Total
+                  </p>
+                  <p className="text-[11px] text-slate-500">Including VAT</p>
+                </div>
+                <p className="text-xl font-extrabold tracking-tight tabular-nums">
+                  {fmtCurrency(grandTotal)}
                 </p>
               </div>
-              <p className="text-xl font-extrabold tracking-tight tabular-nums">
-                {fmtCurrency(grandTotal)}
-              </p>
             </div>
 
             <hr className="border-slate-100" />

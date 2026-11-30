@@ -72,6 +72,7 @@ export default function PurchasesView() {
     new Date().toISOString().split("T")[0]
   );
   const [notes, setNotes] = useState("");
+  const [vatAmount, setVatAmount] = useState<number | string>("");
   const [billFile, setBillFile] = useState<File | null>(null);
   const [existingBillUrl, setExistingBillUrl] = useState<string | null>(null);
   const [formItems, setFormItems] = useState<PurchaseItemForm[]>([
@@ -182,6 +183,11 @@ export default function PurchasesView() {
       bill.purchase_date || new Date().toISOString().split("T")[0]
     );
     setNotes(bill.notes || "");
+    setVatAmount(
+      bill.vat_amount !== null && bill.vat_amount !== undefined
+        ? bill.vat_amount
+        : ""
+    );
     setExistingBillUrl(bill.bill_file || null);
     setBillFile(null);
     setShowFormModal(true);
@@ -194,6 +200,12 @@ export default function PurchasesView() {
         });
         if (res.ok) {
           const detailData: ComponentPurchase = await res.json();
+          if (
+            detailData.vat_amount !== null &&
+            detailData.vat_amount !== undefined
+          ) {
+            setVatAmount(detailData.vat_amount);
+          }
           if (detailData.items && detailData.items.length > 0) {
             setFormItems(
               detailData.items.map((i) => ({
@@ -226,6 +238,7 @@ export default function PurchasesView() {
     setSelectedVendor("");
     setSelectedProject("");
     setNotes("");
+    setVatAmount("");
     setBillFile(null);
     setExistingBillUrl(null);
     setFormItems([
@@ -248,11 +261,13 @@ export default function PurchasesView() {
       p.map((item, idx) => (idx === i ? { ...item, [field]: value } : item))
     );
 
-  const grandTotal = formItems.reduce(
+  const itemsSubtotal = formItems.reduce(
     (acc, item) =>
       acc + (Number(item.quantity) || 0) * (Number(item.price_per_item) || 0),
     0
   );
+  const parsedVat = vatAmount === "" ? 0 : Number(vatAmount) || 0;
+  const grandTotal = itemsSubtotal + parsedVat;
 
   const getComponentName = (modelId: number | "") => {
     if (modelId === "") return "";
@@ -274,6 +289,11 @@ export default function PurchasesView() {
       const formData = new FormData();
       formData.append("purchase_date", purchaseDate || "");
       formData.append("notes", notes || "");
+      if (vatAmount !== "" && !isNaN(Number(vatAmount))) {
+        formData.append("vat_amount", String(Number(vatAmount)));
+      } else if (editingBillId) {
+        formData.append("vat_amount", "");
+      }
       if (selectedVendor !== "") {
         formData.append("vendor", String(selectedVendor));
       } else if (editingBillId) {
@@ -434,6 +454,7 @@ export default function PurchasesView() {
                   <th className="px-5 py-3">Vendor / Supplier</th>
                   <th className="px-5 py-3">Project</th>
                   <th className="px-5 py-3">Notes</th>
+                  <th className="px-5 py-3 text-right">VAT</th>
                   <th className="px-5 py-3 text-right">Total Price</th>
                   <th className="px-5 py-3 text-center">Actions</th>
                 </tr>
@@ -482,9 +503,19 @@ export default function PurchasesView() {
                       {purchase.notes || <span className="text-slate-300 italic">—</span>}
                     </td>
 
+                    {/* VAT */}
+                    <td className="px-5 py-3.5 text-right text-slate-600 font-mono text-xs">
+                      {purchase.vat_amount != null
+                        ? fmtCurrency(purchase.vat_amount)
+                        : <span className="text-slate-300 italic">—</span>}
+                    </td>
+
                     {/* Total Price */}
                     <td className="px-5 py-3.5 text-right text-slate-900 font-mono">
-                      {fmtCurrency(purchase.total_price)}
+                      {fmtCurrency(
+                        (Number(purchase.total_price) || 0) +
+                          (Number(purchase.vat_amount) || 0)
+                      )}
                     </td>
 
                     {/* Actions */}
@@ -689,12 +720,31 @@ export default function PurchasesView() {
                           )}
                         </tbody>
                         <tfoot>
+                          <tr className="border-t border-slate-200 bg-slate-50">
+                            <td colSpan={5} className="px-4 py-2 text-right text-slate-600 text-[11px] font-semibold">
+                              Items Subtotal
+                            </td>
+                            <td className="px-4 py-2 text-right text-slate-800 font-mono font-semibold">
+                              {fmtCurrency(viewingBill.total_price)}
+                            </td>
+                          </tr>
+                          <tr className="bg-slate-50">
+                            <td colSpan={5} className="px-4 py-2 text-right text-slate-600 text-[11px] font-semibold">
+                              VAT
+                            </td>
+                            <td className="px-4 py-2 text-right text-slate-800 font-mono font-semibold">
+                              {fmtCurrency(viewingBill.vat_amount)}
+                            </td>
+                          </tr>
                           <tr className="border-t border-slate-200 bg-slate-50 font-bold">
                             <td colSpan={5} className="px-4 py-2.5 text-right text-slate-700">
                               Grand Total
                             </td>
                             <td className="px-4 py-2.5 text-right text-slate-900 font-extrabold">
-                              {fmtCurrency(viewingBill.total_price)}
+                              {fmtCurrency(
+                                (Number(viewingBill.total_price) || 0) +
+                                  (Number(viewingBill.vat_amount) || 0)
+                              )}
                             </td>
                           </tr>
                         </tfoot>
@@ -1060,13 +1110,40 @@ export default function PurchasesView() {
                       )}
                     </div>
 
-                    {grandTotal > 0 && (
-                      <div className="flex justify-end">
-                        <div className="bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold tabular-nums">
-                          Grand Total: {fmtCurrency(grandTotal)}
+                    {/* Totals with inline VAT */}
+                    <div className="bg-slate-900 text-white px-4 py-3.5 rounded-xl text-xs space-y-2.5">
+                      <div className="flex justify-between gap-4 text-slate-300 font-medium">
+                        <span>Items subtotal</span>
+                        <span className="font-mono tabular-nums text-white font-semibold">
+                          {fmtCurrency(itemsSubtotal)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4">
+                        <label htmlFor="edit-vat-amount" className="text-slate-300 shrink-0">
+                          VAT Amount{" "}
+                          <span className="text-slate-500">(optional)</span>
+                        </label>
+                        <div className="relative w-full max-w-[140px]">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono pointer-events-none">
+                            Rs.
+                          </span>
+                          <input
+                            id="edit-vat-amount"
+                            type="number"
+                            step="any"
+                            min={0}
+                            placeholder="0.00"
+                            value={vatAmount}
+                            onChange={(e) => setVatAmount(e.target.value)}
+                            className="w-full pl-7 pr-2 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-right text-xs font-semibold text-white placeholder-slate-500 outline-none focus:border-slate-400 font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
                         </div>
                       </div>
-                    )}
+                      <div className="flex justify-between gap-4 font-bold border-t border-slate-700 pt-2 tabular-nums">
+                        <span>Grand Total</span>
+                        <span className="font-mono text-sm">{fmtCurrency(grandTotal)}</span>
+                      </div>
+                    </div>
 
                     <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                       <button

@@ -2,6 +2,7 @@
 
 import {
   Inventory,
+  ProjectCostSummary,
   ProjectDetailResponse,
   ProjectTool,
   TechnicalDocument,
@@ -46,6 +47,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import ProjectExpensesTab from "./ProjectExpensesTab";
 import ProjectFormModal from "./ProjectFormModal";
 import RichTextEditor from "./RichTextEditor";
 
@@ -162,7 +164,8 @@ type TabType =
   | "images"
   | "inventory"
   | "tools"
-  | "docs";
+  | "docs"
+  | "expenses";
 
 export default function ProjectWorkspaceView({
   initialProject,
@@ -179,6 +182,9 @@ export default function ProjectWorkspaceView({
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [invDropdownOpen, setInvDropdownOpen] = useState(false);
   const [invSearch, setInvSearch] = useState("");
+  const [expenseCount, setExpenseCount] = useState(0);
+  const [costSummary, setCostSummary] = useState<ProjectCostSummary | null>(null);
+  const [loadingCostSummary, setLoadingCostSummary] = useState(false);
 
   useEffect(() => {
     if (project?.tools_used) {
@@ -446,6 +452,25 @@ export default function ProjectWorkspaceView({
     }
   };
 
+  const fetchCostSummary = async (slug = projectSlug) => {
+    if (!slug) return;
+    setLoadingCostSummary(true);
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
+    try {
+      const res = await fetch(`${apiBase}/projects/${slug}/cost-summary/`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data: ProjectCostSummary = await res.json();
+        setCostSummary(data);
+      }
+    } catch (err) {
+      console.error("Error fetching cost summary:", err);
+    } finally {
+      setLoadingCostSummary(false);
+    }
+  };
+
   const fetchDetails = async () => {
     setLoading(true);
     setError("");
@@ -473,6 +498,26 @@ export default function ProjectWorkspaceView({
       setEditCaseStudy(data.case_study || "");
       setEditTeam(data.team_member || "");
       setEditThumbnailAlt(data.thumbnail_image_alt_description || "");
+
+      // Prefetch expense count for tab badge
+      try {
+        const expensesRes = await fetch(`${apiBase}/expenses/?project=${data.id}`, {
+          cache: "no-store",
+        });
+        if (expensesRes.ok) {
+          const expensesData = await expensesRes.json();
+          if (typeof expensesData.count === "number") {
+            setExpenseCount(expensesData.count);
+          } else {
+            const list = Array.isArray(expensesData) ? expensesData : expensesData.results || [];
+            setExpenseCount(list.length);
+          }
+        }
+      } catch (expenseErr) {
+        console.error("Error prefetching expense count:", expenseErr);
+      }
+
+      await fetchCostSummary(data.slug || projectSlug);
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Could not retrieve project workspace.");
@@ -980,6 +1025,79 @@ export default function ProjectWorkspaceView({
         </button>
       </div>
 
+      {/* Project Cost Summary */}
+      {(() => {
+        const fmt = (n?: number | null) =>
+          `Rs. ${Number(n || 0).toLocaleString(undefined, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2,
+          })}`;
+
+        return (
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-xs px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-6">
+            <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <Calculator className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 leading-tight">Cost Summary</p>
+                <p className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                  Inventory + expenses
+                </p>
+              </div>
+              {loadingCostSummary && (
+                <Loader2 className="h-3.5 w-3.5 text-slate-400 animate-spin shrink-0 ml-1" />
+              )}
+            </div>
+
+            <div className="hidden lg:block h-8 w-px bg-slate-200 shrink-0" />
+
+            <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("inventory");
+                  router.push("?tab=inventory", { scroll: false });
+                }}
+                className="flex items-center justify-between sm:flex-col sm:items-start sm:justify-center gap-1 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 hover:bg-slate-100 hover:border-slate-200 transition-colors cursor-pointer text-left"
+              >
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                  <Package className="h-3 w-3" /> Inventory
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                  {fmt(costSummary?.total_inventory_used)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("expenses");
+                  router.push("?tab=expenses", { scroll: false });
+                }}
+                className="flex items-center justify-between sm:flex-col sm:items-start sm:justify-center gap-1 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 hover:bg-slate-100 hover:border-slate-200 transition-colors cursor-pointer text-left"
+              >
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                  <CircleDollarSign className="h-3 w-3" /> Expenses
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                  {fmt(costSummary?.total_expense)}
+                </span>
+              </button>
+
+              <div className="flex items-center justify-between sm:flex-col sm:items-start sm:justify-center gap-1 rounded-xl bg-slate-900 px-3 py-2.5 text-white">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Grand Total
+                </span>
+                <span className="text-sm font-extrabold tabular-nums">
+                  {fmt(costSummary?.grand_total)}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Main Full-Page Workspace Container */}
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs">
         {/* Navigation Tabs Header */}
@@ -992,6 +1110,7 @@ export default function ProjectWorkspaceView({
             { id: "inventory", label: "Hardware Inventory Used", shortLabel: "Inventory", icon: Package, count: project.components_used?.length || 0 },
             { id: "tools", label: "Tools & Tech Stack", shortLabel: "Tools & Tech", icon: Wrench, count: project.tools_used?.length || 0 },
             { id: "docs", label: "Technical Documents", shortLabel: "Tech Docs", icon: FileCode, count: project.technical_documents?.length || project.technical_document?.length || 0 },
+            { id: "expenses", label: "Project Expenses", shortLabel: "Expenses", icon: CircleDollarSign, count: expenseCount },
           ];
 
           const activeTabObj = tabItems.find(t => t.id === activeTab) || tabItems[0];
@@ -2385,6 +2504,16 @@ export default function ProjectWorkspaceView({
               </div>
             );
           })()}
+
+          {/* TAB 9: EXPENSES */}
+          {activeTab === "expenses" && (
+            <ProjectExpensesTab
+              projectId={project.id}
+              projectTitle={project.title}
+              onCountChange={setExpenseCount}
+              onChanged={() => fetchCostSummary(project.slug)}
+            />
+          )}
         </div>
       </div>
 

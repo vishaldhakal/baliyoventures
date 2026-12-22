@@ -4,6 +4,7 @@ import {
   Inventory,
   ProjectCostSummary,
   ProjectDetailResponse,
+  ProjectInventoryUsed,
   ProjectTool,
   TechnicalDocument,
 } from "@/types/projects";
@@ -46,7 +47,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ProjectExpensesTab from "./ProjectExpensesTab";
 import ProjectFormModal from "./ProjectFormModal";
 import RichTextEditor from "./RichTextEditor";
@@ -183,6 +184,10 @@ export default function ProjectWorkspaceView({
   const [invDropdownOpen, setInvDropdownOpen] = useState(false);
   const [invSearch, setInvSearch] = useState("");
   const [expenseCount, setExpenseCount] = useState(0);
+  const [inventoryUsedList, setInventoryUsedList] = useState<ProjectInventoryUsed[]>([]);
+  const [loadingInventoryUsed, setLoadingInventoryUsed] = useState(false);
+  const [inventoryUsedSearch, setInventoryUsedSearch] = useState("");
+  const [inventoryUsedCount, setInventoryUsedCount] = useState(0);
   const [costSummary, setCostSummary] = useState<ProjectCostSummary | null>(null);
   const [loadingCostSummary, setLoadingCostSummary] = useState(false);
 
@@ -233,12 +238,14 @@ export default function ProjectWorkspaceView({
       setSavingTitle(false);
     }
   };
-  const [editDescription, setEditDescription] = useState("");
-  const [editSpecs, setEditSpecs] = useState("");
-  const [editProblem, setEditProblem] = useState("");
-  const [editCaseStudy, setEditCaseStudy] = useState("");
-  const [editTeam, setEditTeam] = useState("");
-  const [editThumbnailAlt, setEditThumbnailAlt] = useState("");
+  const [editDescription, setEditDescription] = useState(initialProject?.description || "");
+  const [editSpecs, setEditSpecs] = useState(initialProject?.specs || "");
+  const [editProblem, setEditProblem] = useState(initialProject?.problem_it_solves || "");
+  const [editCaseStudy, setEditCaseStudy] = useState(initialProject?.case_study || "");
+  const [editTeam, setEditTeam] = useState(initialProject?.team_member || "");
+  const [editThumbnailAlt, setEditThumbnailAlt] = useState(
+    initialProject?.thumbnail_image_alt_description || ""
+  );
   const [editThumbnailFile, setEditThumbnailFile] = useState<File | null>(null);
   const [previewImagesList, setPreviewImagesList] = useState<string[]>([]);
   const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null);
@@ -386,15 +393,15 @@ export default function ProjectWorkspaceView({
   };
 
   useEffect(() => {
-    if (!projectSearch.trim()) {
-      fetchAllProjects();
-      return;
-    }
-    const timer = setTimeout(() => {
-      fetchAllProjects(projectSearch);
-    }, 300);
+    if (!isImportInvModalOpen && !isImportToolModalOpen) return;
+    const timer = setTimeout(
+      () => {
+        fetchAllProjects(projectSearch);
+      },
+      projectSearch.trim() ? 300 : 0
+    );
     return () => clearTimeout(timer);
-  }, [projectSearch]);
+  }, [isImportInvModalOpen, isImportToolModalOpen, projectSearch]);
 
   const handleImportInventory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,7 +418,7 @@ export default function ProjectWorkspaceView({
       if (res.ok) {
         setIsImportInvModalOpen(false);
         setSelectedSourceProjectId("");
-        fetchDetails();
+        await refreshInventoryUsed();
       } else {
         const errData = await res.json();
         setImportError(errData.detail || "Failed to import inventory from project.");
@@ -471,20 +478,56 @@ export default function ProjectWorkspaceView({
     }
   };
 
+  const fetchAllTools = useCallback(async () => {
+    const apiBase =
+      process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
+    try {
+      const toolsRes = await fetch(`${apiBase}/project-tools/?page_size=100`, {
+        cache: "no-store",
+      });
+      if (toolsRes.ok) {
+        const toolsData = await toolsRes.json();
+        setAllTools(Array.isArray(toolsData) ? toolsData : toolsData.results || []);
+      }
+    } catch (err) {
+      console.error("Error fetching project tools:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "tools" && allTools.length === 0) {
+      fetchAllTools();
+    }
+  }, [activeTab, allTools.length, fetchAllTools]);
+
+  const fetchExpenseCount = async (projectId: number) => {
+    const apiBase =
+      process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
+    try {
+      const expensesRes = await fetch(`${apiBase}/expenses/?project=${projectId}`, {
+        cache: "no-store",
+      });
+      if (expensesRes.ok) {
+        const expensesData = await expensesRes.json();
+        if (typeof expensesData.count === "number") {
+          setExpenseCount(expensesData.count);
+        } else {
+          const list = Array.isArray(expensesData)
+            ? expensesData
+            : expensesData.results || [];
+          setExpenseCount(list.length);
+        }
+      }
+    } catch (expenseErr) {
+      console.error("Error prefetching expense count:", expenseErr);
+    }
+  };
+
   const fetchDetails = async () => {
     setLoading(true);
     setError("");
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
     try {
-      // Also fetch all tools
-      const toolsRes = await fetch(`${apiBase}/project-tools/?page_size=100`, { cache: "no-store" });
-      if (toolsRes.ok) {
-        const toolsData = await toolsRes.json();
-        setAllTools(Array.isArray(toolsData) ? toolsData : toolsData.results || []);
-      }
-      
-      fetchAllProjects();
-      
       const response = await fetch(`${apiBase}/projects/${projectSlug}/`, { cache: "no-store" });
       if (!response.ok) {
         throw new Error("Failed to fetch project details");
@@ -499,25 +542,10 @@ export default function ProjectWorkspaceView({
       setEditTeam(data.team_member || "");
       setEditThumbnailAlt(data.thumbnail_image_alt_description || "");
 
-      // Prefetch expense count for tab badge
-      try {
-        const expensesRes = await fetch(`${apiBase}/expenses/?project=${data.id}`, {
-          cache: "no-store",
-        });
-        if (expensesRes.ok) {
-          const expensesData = await expensesRes.json();
-          if (typeof expensesData.count === "number") {
-            setExpenseCount(expensesData.count);
-          } else {
-            const list = Array.isArray(expensesData) ? expensesData : expensesData.results || [];
-            setExpenseCount(list.length);
-          }
-        }
-      } catch (expenseErr) {
-        console.error("Error prefetching expense count:", expenseErr);
-      }
-
-      await fetchCostSummary(data.slug || projectSlug);
+      await Promise.all([
+        fetchExpenseCount(data.id),
+        fetchCostSummary(data.slug || projectSlug),
+      ]);
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Could not retrieve project workspace.");
@@ -525,6 +553,47 @@ export default function ProjectWorkspaceView({
       setLoading(false);
     }
   };
+
+  const fetchProjectInventoryUsed = useCallback(
+    async (projectId: number, searchQuery = "") => {
+      setLoadingInventoryUsed(true);
+      const apiBase =
+        process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
+      try {
+        const params = new URLSearchParams({ project: String(projectId) });
+        if (searchQuery.trim()) {
+          params.set("search", searchQuery.trim());
+        }
+        const res = await fetch(`${apiBase}/project-inventory-used/?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const list: ProjectInventoryUsed[] = Array.isArray(data) ? data : data.results || [];
+          setInventoryUsedList(list);
+          if (!searchQuery.trim()) {
+            setInventoryUsedCount(typeof data.count === "number" ? data.count : list.length);
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching project inventory used:", err);
+      } finally {
+        setLoadingInventoryUsed(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!project?.id) return;
+    const timer = setTimeout(
+      () => {
+        fetchProjectInventoryUsed(project.id, inventoryUsedSearch);
+      },
+      inventoryUsedSearch ? 300 : 0
+    );
+    return () => clearTimeout(timer);
+  }, [project?.id, inventoryUsedSearch, fetchProjectInventoryUsed]);
 
   const fetchInventoryList = async (query = "") => {
     setFetchingInventory(true);
@@ -546,17 +615,24 @@ export default function ProjectWorkspaceView({
   };
 
   useEffect(() => {
+    if (initialProject && initialProject.slug === projectSlug) {
+      fetchExpenseCount(initialProject.id);
+      fetchCostSummary(initialProject.slug || projectSlug);
+      return;
+    }
     fetchDetails();
-    fetchInventoryList();
   }, [projectSlug]);
 
   useEffect(() => {
-    if (!invSearch.trim()) return;
-    const timer = setTimeout(() => {
-      fetchInventoryList(invSearch);
-    }, 300);
+    if (!isTagInventoryModalOpen) return;
+    const timer = setTimeout(
+      () => {
+        fetchInventoryList(invSearch);
+      },
+      invSearch.trim() ? 300 : 0
+    );
     return () => clearTimeout(timer);
-  }, [invSearch]);
+  }, [isTagInventoryModalOpen, invSearch]);
 
   const handleSaveField = async (
     fieldName: "description" | "specs" | "problem_it_solves" | "team_member",
@@ -660,7 +736,7 @@ export default function ProjectWorkspaceView({
         method: "DELETE",
       });
       if (res.ok) {
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error(err);
@@ -714,7 +790,7 @@ export default function ProjectWorkspaceView({
         method: "DELETE",
       });
       if (res.ok) {
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error(err);
@@ -741,6 +817,29 @@ export default function ProjectWorkspaceView({
 
 
   // 9. Tag / Edit Inventory Used in Project
+  const refreshInventoryUsed = async () => {
+    if (!project) return;
+    await Promise.all([
+      fetchProjectInventoryUsed(project.id, inventoryUsedSearch),
+      fetchCostSummary(project.slug),
+    ]);
+    if (inventoryUsedSearch.trim()) {
+      const apiBase =
+        process.env.NEXT_PUBLIC_API_URL || "https://yachu.baliyoventures.com/api/baliyo";
+      const countRes = await fetch(
+        `${apiBase}/project-inventory-used/?project=${project.id}`,
+        { cache: "no-store" }
+      );
+      if (countRes.ok) {
+        const countData = await countRes.json();
+        const list = Array.isArray(countData) ? countData : countData.results || [];
+        setInventoryUsedCount(
+          typeof countData.count === "number" ? countData.count : list.length
+        );
+      }
+    }
+  };
+
   const handleTagInventoryUsed = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedQty = parseFloat(usedQuantity.toString());
@@ -768,7 +867,7 @@ export default function ProjectWorkspaceView({
         setUsedQuantity(1);
         setEditingInvUsedId(null);
         setIsTagInventoryModalOpen(false);
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error(err);
@@ -786,7 +885,7 @@ export default function ProjectWorkspaceView({
         method: "DELETE",
       });
       if (res.ok) {
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error(err);
@@ -835,7 +934,7 @@ export default function ProjectWorkspaceView({
         method: "DELETE",
       });
       if (res.ok) {
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error("Error deleting technical document:", err);
@@ -898,7 +997,7 @@ export default function ProjectWorkspaceView({
         method: "DELETE",
       });
       if (res.ok) {
-        fetchDetails();
+        await refreshInventoryUsed();
       }
     } catch (err) {
       console.error("Error deleting image:", err);
@@ -1107,7 +1206,7 @@ export default function ProjectWorkspaceView({
             { id: "daily_updates", label: "Daily Engineering Logs", shortLabel: "Daily Logs", icon: Clock, count: project.daily_updates?.length || 0 },
             { id: "demos", label: "Video Demos", shortLabel: "Demos", icon: Video, count: project.demos?.length || 0 },
             { id: "images", label: "Project Gallery", shortLabel: "Gallery", icon: Images, count: project.images?.length || 0 },
-            { id: "inventory", label: "Hardware Inventory Used", shortLabel: "Inventory", icon: Package, count: project.components_used?.length || 0 },
+            { id: "inventory", label: "Hardware Inventory Used", shortLabel: "Inventory", icon: Package, count: inventoryUsedCount },
             { id: "tools", label: "Tools & Tech Stack", shortLabel: "Tools & Tech", icon: Wrench, count: project.tools_used?.length || 0 },
             { id: "docs", label: "Technical Documents", shortLabel: "Tech Docs", icon: FileCode, count: project.technical_documents?.length || project.technical_document?.length || 0 },
             { id: "expenses", label: "Project Expenses", shortLabel: "Expenses", icon: CircleDollarSign, count: expenseCount },
@@ -2069,8 +2168,7 @@ export default function ProjectWorkspaceView({
 
           {/* TAB 4: HARDWARE INVENTORY USED */}
           {activeTab === "inventory" && (() => {
-            const componentsUsed = project.components_used || [];
-            const totalCost = componentsUsed.reduce((sum, item) => {
+            const totalCost = inventoryUsedList.reduce((sum, item) => {
               const unitPrice = Number(item.inventory_details?.unit_price) || 0;
               const qty = Number(item.quantity) || 0;
               return sum + unitPrice * qty;
@@ -2113,10 +2211,27 @@ export default function ProjectWorkspaceView({
                       </button>
                     </div>
                   </div>
+
+                  {/* Search Field */}
+                  <div className="mt-3 relative max-w-sm">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={inventoryUsedSearch}
+                      onChange={(e) => setInventoryUsedSearch(e.target.value)}
+                      placeholder="Search by component, model, or vendor..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all"
+                    />
+                  </div>
                 </div>
 
                 {/* Attached Inventory Table */}
-                {componentsUsed.length > 0 ? (
+                {loadingInventoryUsed ? (
+                  <div className="flex items-center justify-center py-14 gap-2 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span className="text-xs font-medium">Loading hardware inventory...</span>
+                  </div>
+                ) : inventoryUsedList.length > 0 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
@@ -2130,7 +2245,7 @@ export default function ProjectWorkspaceView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {componentsUsed.map((item, idx) => {
+                        {inventoryUsedList.map((item, idx) => {
                           const componentName =
                             item.inventory_details?.component_model_details?.component_name;
                           const modelName =
@@ -2258,10 +2373,14 @@ export default function ProjectWorkspaceView({
                       <Package className="h-5 w-5 text-slate-400" />
                     </div>
                     <p className="text-sm font-semibold text-slate-600">
-                      No hardware inventory tagged yet
+                      {inventoryUsedSearch.trim()
+                        ? "No matching components found"
+                        : "No hardware inventory tagged yet"}
                     </p>
                     <p className="text-xs text-slate-400 mt-1">
-                      Use the button above to tag inventory components
+                      {inventoryUsedSearch.trim()
+                        ? "Try adjusting your search query"
+                        : "Use the button above to tag inventory components"}
                     </p>
                   </div>
                 )}

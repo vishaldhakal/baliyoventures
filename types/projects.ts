@@ -64,6 +64,7 @@ export interface ComponentPurchase {
   project_title?: string | null;
   purchase_date?: string | null;
   total_price?: number | null;
+  including_vat?: boolean;
   vat_amount?: number | null;
   notes?: string | null;
   bill_file?: string | null;
@@ -210,7 +211,6 @@ export interface ProjectDetailResponse {
   daily_updates?: ProjectDailyUpdate[];
   technical_documents?: TechnicalDocument[];
   technical_document?: TechnicalDocument[];
-  components_used?: ProjectInventoryUsed[];
   rendering_images?: ProjectRenderingImage[];
   title: string;
   slug: string;

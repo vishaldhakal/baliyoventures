@@ -72,6 +72,7 @@ export default function PurchasesView() {
     new Date().toISOString().split("T")[0]
   );
   const [notes, setNotes] = useState("");
+  const [includingVat, setIncludingVat] = useState(false);
   const [vatAmount, setVatAmount] = useState<number | string>("");
   const [billFile, setBillFile] = useState<File | null>(null);
   const [existingBillUrl, setExistingBillUrl] = useState<string | null>(null);
@@ -183,8 +184,12 @@ export default function PurchasesView() {
       bill.purchase_date || new Date().toISOString().split("T")[0]
     );
     setNotes(bill.notes || "");
+    const initialIncludingVat = Boolean(
+      bill.including_vat ?? (bill.vat_amount !== null && bill.vat_amount !== undefined && Number(bill.vat_amount) > 0)
+    );
+    setIncludingVat(initialIncludingVat);
     setVatAmount(
-      bill.vat_amount !== null && bill.vat_amount !== undefined
+      initialIncludingVat && bill.vat_amount !== null && bill.vat_amount !== undefined
         ? bill.vat_amount
         : ""
     );
@@ -200,7 +205,15 @@ export default function PurchasesView() {
         });
         if (res.ok) {
           const detailData: ComponentPurchase = await res.json();
+          const detailIncludingVat = Boolean(
+            detailData.including_vat ??
+              (detailData.vat_amount !== null &&
+                detailData.vat_amount !== undefined &&
+                Number(detailData.vat_amount) > 0)
+          );
+          setIncludingVat(detailIncludingVat);
           if (
+            detailIncludingVat &&
             detailData.vat_amount !== null &&
             detailData.vat_amount !== undefined
           ) {
@@ -238,6 +251,7 @@ export default function PurchasesView() {
     setSelectedVendor("");
     setSelectedProject("");
     setNotes("");
+    setIncludingVat(false);
     setVatAmount("");
     setBillFile(null);
     setExistingBillUrl(null);
@@ -266,7 +280,16 @@ export default function PurchasesView() {
       acc + (Number(item.quantity) || 0) * (Number(item.price_per_item) || 0),
     0
   );
-  const parsedVat = vatAmount === "" ? 0 : Number(vatAmount) || 0;
+
+  useEffect(() => {
+    if (includingVat) {
+      setVatAmount((itemsSubtotal * 0.13).toFixed(2));
+    } else {
+      setVatAmount("");
+    }
+  }, [includingVat, itemsSubtotal]);
+
+  const parsedVat = includingVat ? (vatAmount === "" ? 0 : Number(vatAmount) || 0) : 0;
   const grandTotal = itemsSubtotal + parsedVat;
 
   const getComponentName = (modelId: number | "") => {
@@ -289,7 +312,8 @@ export default function PurchasesView() {
       const formData = new FormData();
       formData.append("purchase_date", purchaseDate || "");
       formData.append("notes", notes || "");
-      if (vatAmount !== "" && !isNaN(Number(vatAmount))) {
+      formData.append("including_vat", String(includingVat));
+      if (includingVat && vatAmount !== "" && !isNaN(Number(vatAmount))) {
         formData.append("vat_amount", String(Number(vatAmount)));
       } else if (editingBillId) {
         formData.append("vat_amount", "");
@@ -1118,27 +1142,49 @@ export default function PurchasesView() {
                           {fmtCurrency(itemsSubtotal)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-4">
-                        <label htmlFor="edit-vat-amount" className="text-slate-300 shrink-0">
-                          VAT Amount{" "}
-                          <span className="text-slate-500">(optional)</span>
-                        </label>
-                        <div className="relative w-full max-w-[140px]">
-                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono pointer-events-none">
-                            Rs.
-                          </span>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <label
+                          htmlFor="edit-including-vat"
+                          className="flex items-center gap-2 cursor-pointer select-none text-slate-200 font-medium"
+                        >
                           <input
-                            id="edit-vat-amount"
-                            type="number"
-                            step="any"
-                            min={0}
-                            placeholder="0.00"
-                            value={vatAmount}
-                            onChange={(e) => setVatAmount(e.target.value)}
-                            className="w-full pl-7 pr-2 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-right text-xs font-semibold text-white placeholder-slate-500 outline-none focus:border-slate-400 font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            id="edit-including-vat"
+                            type="checkbox"
+                            checked={includingVat}
+                            onChange={(e) => setIncludingVat(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-2 focus:ring-slate-400 focus:ring-offset-0 cursor-pointer accent-emerald-500"
                           />
-                        </div>
+                          <span>Including VAT (13%)</span>
+                        </label>
+                        {includingVat && (
+                          <span className="text-[10px] text-emerald-400 font-medium">
+                            13% auto-calculated
+                          </span>
+                        )}
                       </div>
+                      {includingVat && (
+                        <div className="flex items-center justify-between gap-4">
+                          <label htmlFor="edit-vat-amount" className="text-slate-300 shrink-0">
+                            VAT Amount{" "}
+                            <span className="text-slate-400">(13%)</span>
+                          </label>
+                          <div className="relative w-full max-w-[140px]">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-mono pointer-events-none">
+                              Rs.
+                            </span>
+                            <input
+                              id="edit-vat-amount"
+                              type="number"
+                              step="any"
+                              min={0}
+                              placeholder="0.00"
+                              value={vatAmount}
+                              onChange={(e) => setVatAmount(e.target.value)}
+                              className="w-full pl-7 pr-2 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-right text-xs font-semibold text-white placeholder-slate-500 outline-none focus:border-slate-400 font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                          </div>
+                        </div>
+                      )}
                       <div className="flex justify-between gap-4 font-bold border-t border-slate-700 pt-2 tabular-nums">
                         <span>Grand Total</span>
                         <span className="font-mono text-sm">{fmtCurrency(grandTotal)}</span>

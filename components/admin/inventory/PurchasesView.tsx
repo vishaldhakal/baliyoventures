@@ -35,7 +35,7 @@ import { useCallback, useEffect, useState } from "react";
 
 interface PurchaseItemForm {
   component_model: number | "";
-  quantity: number;
+  quantity: number | string;
   unit: string;
   price_per_item: number;
 }
@@ -303,7 +303,7 @@ export default function PurchasesView() {
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const validItems = formItems.filter(
-      (item) => item.component_model !== "" && item.quantity > 0
+      (item) => item.component_model !== "" && Number(item.quantity) > 0
     );
     if (validItems.length === 0) return;
     setSubmitting(true);
@@ -336,7 +336,7 @@ export default function PurchasesView() {
         JSON.stringify(
           validItems.map((item) => ({
             component_model: item.component_model,
-            quantity: item.quantity,
+            quantity: Number(item.quantity),
             unit: item.unit || "pcs",
             price_per_item: item.price_per_item,
           }))
@@ -1003,11 +1003,12 @@ export default function PurchasesView() {
                               </label>
                               <input
                                 type="number"
-                                min={1}
+                                step="any"
+                                min="0.01"
                                 required
                                 value={item.quantity}
                                 onChange={(e) =>
-                                  updateItem(index, "quantity", Number(e.target.value))
+                                  updateItem(index, "quantity", e.target.value)
                                 }
                                 className="w-full p-2 rounded-lg bg-white border border-slate-200 text-xs text-slate-900 outline-none focus:border-slate-400"
                               />

@@ -353,6 +353,7 @@ export default function ProjectWorkspaceView({
   // 4. Tag Inventory Used Form
   const [selectedInventoryId, setSelectedInventoryId] = useState<number | "">("");
   const [usedQuantity, setUsedQuantity] = useState<number | string | "">(1);
+  const [usedPricePerItem, setUsedPricePerItem] = useState<number | string>("");
   const [addingUsedInv, setAddingUsedInv] = useState(false);
   const [fetchingInventory, setFetchingInventory] = useState(false);
 
@@ -853,6 +854,11 @@ export default function ProjectWorkspaceView({
         : `${apiBase}/project-inventory-used/`;
       const method = isEditMode ? "PATCH" : "POST";
 
+      const parsedPrice =
+        usedPricePerItem !== "" && !isNaN(Number(usedPricePerItem))
+          ? Number(usedPricePerItem)
+          : null;
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -860,11 +866,13 @@ export default function ProjectWorkspaceView({
           project: project.id,
           inventory: selectedInventoryId,
           quantity: parsedQty,
+          price_per_item: parsedPrice,
         }),
       });
       if (res.ok) {
         setSelectedInventoryId("");
         setUsedQuantity(1);
+        setUsedPricePerItem("");
         setEditingInvUsedId(null);
         setIsTagInventoryModalOpen(false);
         await refreshInventoryUsed();
@@ -2214,6 +2222,7 @@ export default function ProjectWorkspaceView({
                           setEditingInvUsedId(null);
                           setSelectedInventoryId("");
                           setUsedQuantity(1);
+                          setUsedPricePerItem("");
                           setIsTagInventoryModalOpen(true);
                         }}
                         className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs hover:bg-slate-800 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
@@ -2339,6 +2348,15 @@ export default function ProjectWorkspaceView({
                                         item.inventory ? item.inventory : ""
                                       );
                                       setUsedQuantity(item.quantity || 1);
+                                      const existingPrice =
+                                        item.price_per_item ??
+                                        item.unit_price ??
+                                        item.inventory_details?.unit_price;
+                                      setUsedPricePerItem(
+                                        existingPrice !== null && existingPrice !== undefined
+                                          ? existingPrice
+                                          : ""
+                                      );
                                       setIsTagInventoryModalOpen(true);
                                     }}
                                     className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
@@ -2976,6 +2994,12 @@ export default function ProjectWorkspaceView({
                                             type="button"
                                             onClick={() => {
                                               setSelectedInventoryId(inv.id);
+                                              if (
+                                                inv.unit_price !== null &&
+                                                inv.unit_price !== undefined
+                                              ) {
+                                                setUsedPricePerItem(inv.unit_price);
+                                              }
                                               setInvDropdownOpen(false);
                                               setInvSearch("");
                                             }}
@@ -3019,24 +3043,41 @@ export default function ProjectWorkspaceView({
                     })()}
                   </div>
 
-                  <div className="space-y-1.5 relative z-10">
-                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Quantity Used *</label>
-                    <input
-                      type="number"
-                      required
-                      step="any"
-                      min={0.0001}
-                      placeholder="E.g. 1"
-                      value={usedQuantity}
-                      onChange={(e) => setUsedQuantity(e.target.value)}
-                      className="w-full p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 relative z-10">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Quantity Used *</label>
+                      <input
+                        type="number"
+                        required
+                        step="any"
+                        min={0.0001}
+                        placeholder="E.g. 1"
+                        value={usedQuantity}
+                        onChange={(e) => setUsedQuantity(e.target.value)}
+                        className="w-full p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Unit Price (Rs.)</label>
+                      <input
+                        type="number"
+                        step="any"
+                        min={0}
+                        placeholder="E.g. 250"
+                        value={usedPricePerItem}
+                        onChange={(e) => setUsedPricePerItem(e.target.value)}
+                        className="w-full p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all"
+                      />
+                    </div>
                   </div>
 
                   {(() => {
                     const selectedItem = inventoryList.find((inv) => inv.id === selectedInventoryId);
-                    if (!selectedItem) return null;
-                    const unitPrice = Number(selectedItem.unit_price) || 0;
+                    if (!selectedItem && editingInvUsedId === null) return null;
+                    const unitPrice =
+                      usedPricePerItem !== ""
+                        ? Number(usedPricePerItem) || 0
+                        : Number(selectedItem?.unit_price) || 0;
                     const qty = Number(usedQuantity) || 0;
                     const subtotal = unitPrice * qty;
 

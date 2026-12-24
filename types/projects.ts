@@ -159,6 +159,11 @@ export interface ProjectInventoryUsed {
   id: number;
   project: number;
   inventory: number;
+  purchase_item?: number | null;
+  purchase_id?: number | null;
+  price_per_item?: number | null;
+  unit_price?: number | null;
+  total_price?: number | null;
   inventory_details?: Inventory | null;
   inventory_name?: string;
   quantity: number;

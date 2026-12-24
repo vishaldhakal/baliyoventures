@@ -2169,10 +2169,21 @@ export default function ProjectWorkspaceView({
           {/* TAB 4: HARDWARE INVENTORY USED */}
           {activeTab === "inventory" && (() => {
             const totalCost = inventoryUsedList.reduce((sum, item) => {
-              const unitPrice = Number(item.inventory_details?.unit_price) || 0;
+              const unitPrice =
+                Number(
+                  item.unit_price ??
+                    item.price_per_item ??
+                    item.inventory_details?.unit_price
+                ) || 0;
               const qty = Number(item.quantity) || 0;
-              return sum + unitPrice * qty;
+              const lineTotal =
+                item.total_price != null
+                  ? Number(item.total_price) || 0
+                  : unitPrice * qty;
+              return sum + lineTotal;
             }, 0);
+            const vatAmount = Math.round(totalCost * 0.13 * 100) / 100;
+            const totalCostWithVat = Math.round((totalCost + vatAmount) * 100) / 100;
 
             return (
               <div className="space-y-0 font-sans">
@@ -2251,9 +2262,17 @@ export default function ProjectWorkspaceView({
                           const modelName =
                             item.inventory_details?.component_model_details?.name ||
                             `Inventory #${item.inventory}`;
-                          const unitPrice = Number(item.inventory_details?.unit_price) || 0;
+                          const unitPrice =
+                            Number(
+                              item.unit_price ??
+                                item.price_per_item ??
+                                item.inventory_details?.unit_price
+                            ) || 0;
                           const qty = Number(item.quantity) || 0;
-                          const lineTotal = unitPrice * qty;
+                          const lineTotal =
+                            item.total_price != null
+                              ? Number(item.total_price) || 0
+                              : unitPrice * qty;
 
                           return (
                             <tr
@@ -2352,7 +2371,31 @@ export default function ProjectWorkspaceView({
                         })}
                       </tbody>
                       <tfoot>
-                        <tr className="bg-slate-50/90 border-t-2 border-slate-200">
+                        <tr className="bg-slate-50/60 border-t-2 border-slate-200">
+                          <td
+                            colSpan={4}
+                            className="px-5 py-2.5 text-right font-semibold text-slate-600 text-xs uppercase tracking-wider"
+                          >
+                            Subtotal:
+                          </td>
+                          <td className="px-5 py-2.5 text-right font-bold text-slate-800 text-xs font-mono whitespace-nowrap">
+                            Rs. {totalCost.toLocaleString()}
+                          </td>
+                          <td className="px-5 py-2.5"></td>
+                        </tr>
+                        <tr className="bg-slate-50/60 border-t border-slate-200/80">
+                          <td
+                            colSpan={4}
+                            className="px-5 py-2.5 text-right font-semibold text-slate-600 text-xs uppercase tracking-wider"
+                          >
+                            VAT (13%):
+                          </td>
+                          <td className="px-5 py-2.5 text-right font-bold text-slate-800 text-xs font-mono whitespace-nowrap">
+                            Rs. {vatAmount.toLocaleString()}
+                          </td>
+                          <td className="px-5 py-2.5"></td>
+                        </tr>
+                        <tr className="bg-slate-50/90 border-t border-slate-200">
                           <td
                             colSpan={4}
                             className="px-5 py-3.5 text-right font-bold text-slate-700 text-xs uppercase tracking-wider"
@@ -2360,7 +2403,7 @@ export default function ProjectWorkspaceView({
                             Total Cost:
                           </td>
                           <td className="px-5 py-3.5 text-right font-extrabold text-slate-900 text-sm font-mono whitespace-nowrap">
-                            Rs. {totalCost.toLocaleString()}
+                            Rs. {totalCostWithVat.toLocaleString()}
                           </td>
                           <td className="px-5 py-3.5"></td>
                         </tr>
